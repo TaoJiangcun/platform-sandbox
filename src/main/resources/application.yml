@@ -1,0 +1,10 @@
+spring:
+  data:
+    redis:
+      host: 127.0.0.1
+      port: 6379
+      connect-timeout: 2s
+      timeout: 2s
+
+server:
+  address: 127.0.0.1
