@@ -5,6 +5,36 @@ spring:
       port: 6379
       connect-timeout: 2s
       timeout: 2s
+  sql:
+    init:
+      mode: never
 
 server:
   address: 127.0.0.1
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-components: always
+      show-details: never
+
+---
+spring:
+  config:
+    activate:
+      on-profile: "!mysql"
+  autoconfigure:
+    exclude: org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration
+
+---
+spring:
+  config:
+    activate:
+      on-profile: mysql
+  datasource:
+    hikari:
+      connection-timeout: 3000

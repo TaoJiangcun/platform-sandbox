@@ -1,24 +1,97 @@
-26-12-20
-标题：创建项目纲要
-任务：按 AGENTS/AGENT.md 登记并回填进度，创建 AGENTS/AGENT/CONTENT.md；验收时核对文件路径、Markdown 标题及用户指定的正文，仅修改这两个文档。
-状态：已完成
+- 26-12-20
+- 标题：创建项目纲要
+- 任务：按 AGENTS/AGENT.md 登记并回填进度，创建 AGENTS/AGENT/CONTENT.md；验收时核对文件路径、Markdown 标题及用户指定的正文，仅修改这两个文档。
+- 状态：已完成
 
-26-12-20
-标题：关联 GitHub 远程仓库
-任务：按 AGENTS/AGENT.md 登记并回填进度；设置本地 Git 的 origin 为 git@github.com:TaoJiangcun/platform-sandbox.git，核对读取和推送地址；不提交或推送。
-状态：已完成
+---
+- 26-12-20
+- 标题：关联 GitHub 远程仓库
+- 任务：按 AGENTS/AGENT.md 登记并回填进度；设置本地 Git 的 origin 为 git@github.com:TaoJiangcun/platform-sandbox.git，核对读取和推送地址；不提交或推送。
+- 状态：已完成
 
-26-12-20
-标题：实现小红书沙箱 access token 接口
-任务：按公共约定和 Controller 注解规范添加 Java 21/Spring Boot/Maven Wrapper 最小骨架、统一 POST 接口、Redis 轮换逻辑及联调测试；用本机临时 Docker Redis 验证首次签发、同路由刷新、同应用替换与应用隔离；不修改 Semple、不提交或推送。
-状态：未完成
+---
+- 26-12-20
+- 标题：实现小红书沙箱 access token 接口
+- 任务：按公共约定和 Controller 注解规范添加 Java 21/Spring Boot/Maven Wrapper 最小骨架、统一 POST 接口、Redis 轮换逻辑及联调测试；用本机临时 Docker Redis 验证首次签发、同路由刷新、同应用替换与应用隔离；不修改 Semple、不提交或推送。
+- 状态：未完成（实现已完成，联调验收未齐）。部署记录已确认首次签发、同路由刷新及 Redis 写入；同应用替换与应用隔离已有集成测试，但未找到通过记录，本次 Docker 不可用，未能补验。
 
-26-12-20
-标题：容器化部署沙箱并连接现有 Redis
-任务：添加 Dockerfile、构建上下文白名单和 README 部署说明；通过 Docker 自定义网络连接运行中的 elated_kare，在宿主机 127.0.0.1:18080 验证 token 签发及 Redis 连通；不重启 Redis、不映射其端口、不修改 Semple、不提交或推送。
-状态：已完成。镜像构建成功，platform-sandbox-app 正在运行；已通过 HTTP 首次签发、同路由刷新及直接读取 elated_kare 验证，临时测试键已清理。Redis 未重启，6379 未映射到宿主机。
+---
+- 26-12-20
+- 标题：容器化部署沙箱并连接现有 Redis
+- 任务：添加 Dockerfile、构建上下文白名单和 README 部署说明；通过 Docker 自定义网络连接运行中的 elated_kare，在宿主机 127.0.0.1:18080 验证 token 签发及 Redis 连通；不重启 Redis、不映射其端口、不修改 Semple、不提交或推送。
+- 状态：已完成。镜像构建成功，platform-sandbox-app 正在运行；已通过 HTTP 首次签发、同路由刷新及直接读取 elated_kare 验证，临时测试键已清理。Redis 未重启，6379 未映射到宿主机。
 
-26-12-21
-标题：将项目推送到 GitHub
-任务：按 AGENTS/AGENT.md 登记进度，合并本地与 GitHub main 的独立历史，除本条进度记录外保留本地项目文件；验证两边的原提交均被保留、项目文件未被意外改动，并确认 GitHub main 已更新。
-状态：已完成。已验证合并提交 704d4f9 保留两边的原提交，除本条记录外项目内容不变，并确认合并提交已推送至 GitHub main。
+---
+- 26-12-21
+- 标题：将项目推送到 GitHub
+- 任务：按 AGENTS/AGENT.md 登记进度，合并本地与 GitHub main 的独立历史，除本条进度记录外保留本地项目文件；验证两边的原提交均被保留、项目文件未被意外改动，并确认 GitHub main 已更新。
+- 状态：已完成。已验证合并提交 704d4f9 保留两边的原提交，除本条记录外项目内容不变，并确认合并提交已推送至 GitHub main。
+
+---
+- 26-12-21
+- 标题：统一进度记录格式
+- 任务：按新版 AGENTS/AGENT.md 将 PROGRESS.md 的历史记录统一为四行 Markdown 列表，保留原有内容与完成状态；验收时核对全部记录的字段顺序与格式，并确认本次仅修改 PROGRESS.md。
+- 状态：已完成
+
+---
+- 26-12-21
+- 标题：修正小红书沙箱 access token 任务状态
+- 任务：按 AGENTS/AGENT.md 核对原任务的实现和验收证据，仅更新 PROGRESS.md 中该任务的状态并回填本条记录，保留其他既有内容。
+- 状态：已完成。已核对原任务状态与现有验收证据一致，其他既有记录未改动。
+
+---
+- 26-12-21
+- 标题：添加小红书沙箱钱包建表脚本
+- 任务：按 AGENTS/AGENT.md 登记进度，在 sql/xhs_wallet_schema.sql 编写 MySQL 8.0 账户、钱包、资金类型余额、流水四表 DDL；核对字段、关联、资金类型及唯一约束，并尝试在隔离的 MySQL 实例验证，不接入应用或修改现有数据库。
+- 状态：未完成（脚本已编写，四表、字段及约束静态核对通过；本机未发现 MySQL 实例，Docker 引擎未运行，未执行实库建表验证）。
+
+---
+
+- 26-12-21
+- 标题：接入现有 MySQL 和 Redis 容器
+- 任务：按 AGENTS/AGENT.md 登记进度；修改 pom.xml、application.yml 与 README.md，为沙箱配置 MySQL 数据源、Redis 和只读健康检查；通过专用 Docker 网络部署应用，使用单独的只读 MySQL 账号，验证现有 MySQL 和 Redis 连接，不重建原容器、不执行建表脚本或改动业务数据。
+- 状态：已完成。应用容器已启动；`/actuator/health` 的 `db` 和 `redis` 均为 `UP`，并确认原容器及数据卷保留、MySQL 账号仅有 `jiangcun` 的读取权限、钱包表未创建。Maven 构建通过，使用隔离的 Redis 完整执行 3 个测试，均通过。
+
+---
+
+- 26-12-21
+- 标题：重构小红书沙箱 access token 分层
+- 任务：按公共约定和 Controller 注解规范调整 XhsTokenController、XhsTokenService 及相关测试；Controller 仅绑定请求、委托和映射 HTTP 响应，Service 公开方法编排流程、私有方法执行；在隔离 Redis 上验证签发、刷新、路由契约及错误处理不变。
+- 状态：已完成。使用独立临时 Redis 运行 Maven Wrapper 的 `clean verify`，5 个测试全部通过、无跳过；覆盖首次签发、同路由刷新、同应用替换、应用隔离、OpenAPI 契约和错误处理。临时 Redis 已清理。
+
+---
+
+- 26-12-21
+- 标题：实现小红书沙箱充值转账
+- 任务：按公共约定和 Controller 注解规范修改 Token 服务并新增转账 Controller、DTO、授权配置、业务服务及 JDBC Mapper，补充 README 和测试。复用现有四表；验证 token、账户权限、请求幂等、两侧余额锁和双流水事务，以及 Semple 响应契约；使用隔离的 MySQL/Redis，不修改现有部署或业务数据库。
+- 状态：已完成。隔离 MySQL 8.4 和 Redis 上执行 Maven Wrapper 的 `clean verify`，14 个测试全部通过、无跳过，覆盖授权、资金池校验、并发幂等与防超扣、第二条流水失败时的整笔回滚及 OpenAPI 契约。临时容器已清理，未修改现有部署或业务数据库。
+
+---
+
+- 26-12-21
+- 标题：切换应用至现有 platform-sandbox 数据库
+- 任务：按 AGENTS/AGENT.md 登记进度；更新 README 的 Docker 部署示例，为现有应用账号添加目标库只读权限，以现有镜像和网络重新部署应用。验收时确认 MySQL 实际会话进入 `platform-sandbox`，应用的 MySQL、Redis 健康检查均为 `UP`，原 MySQL 和 Redis 容器保持不变；不建表、不写入业务数据、不开放转账写权限。
+- 状态：已完成。MySQL 会话确认应用已连接 `platform-sandbox`，健康检查中 `db` 和 `redis` 均为 `UP`；MySQL 和 Redis 容器未重启或替换，旧应用容器已停用并保留以便回滚。目标库仅授予读取权限，未建表、未写入业务数据。
+
+---
+
+- 26-12-21
+- 标题：实现小红书沙箱退款转账
+- 任务：按公共约定和 Controller 注解规范修改退款授权配置、转账 Service、Controller 接口说明、README 和集成测试；复用现有路由及鉴权、金额校验、幂等、双钱包余额锁和事务流水；在隔离 MySQL/Redis 验证授权的子账户可退回主账户钱包，未授权、非法金额及余额不足无记账，重试不重复扣款，事务失败整笔回滚且充值行为不变。不修改现有部署或业务数据库。
+- 状态：已完成。隔离 MySQL 8.4 和 Redis 7 上执行 Maven Wrapper 的 `clean verify`，20 个测试全过、无跳过，覆盖退款鉴权、钱包状态及资金池、并发防超扣、幂等重试、写入失败回滚、充值回归和 OpenAPI 契约。临时容器已清理，未修改现有部署或业务数据库。
+
+---
+
+- 26-12-21
+- 标题：重塑小红书沙箱 Token Controller 与 Service
+- 任务：按公共约定和 Controller 注解规范调整 XhsTokenController、XhsTokenService 及 Token 单元与集成测试；Controller 只绑定请求、委托和组装 HTTP 响应，Service 公开方法只编排，私有方法处理校验、Redis 读写和结果构造。使用隔离 Redis/MySQL 运行 Maven `clean verify`，核对接口、签发与刷新、鉴权和转账回归；不修改现有部署或数据库。
+- 状态：已完成。隔离 Redis 7 和 MySQL 8.4 上执行 `mvnw.cmd clean verify`，23 个测试全部通过、无跳过，覆盖 HTTP 状态与缓存头、签发与刷新、无效令牌校验、OpenAPI 契约和转账回归。临时容器已清理，现有部署和数据库未改动。
+
+---
+
+- 26-12-21
+- 标题：重塑小红书沙箱转账 Controller 与 Service
+- 任务：按公共约定和 Controller 注解规范重构 XhsTransferController、XhsTransferService，补充转账集成测试。Controller 只绑定请求、委托和返回 HTTP 响应，Service 公开方法只编排，鉴权、校验、事务记账与结果构造由私有方法负责。在隔离 Redis/MySQL 上运行 `mvnw.cmd clean verify`，确认接口契约、校验顺序、充值退款、幂等、并发锁与回滚不变；不修改现有部署或业务数据库。
+- 状态：已完成。隔离 Redis 7 和 MySQL 8.4 上执行 `mvnw.cmd clean verify`，24 个测试全部通过、无跳过（含 15 个转账集成测试），覆盖 HTTP/OpenAPI 契约、先鉴权后解析、严格 JSON 校验、充值退款、幂等、并发防超扣及写入失败回滚。临时容器已清理，现有部署和业务数据库未改动。
+
+---

@@ -2,6 +2,7 @@ package com.example.project;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.example.project.service.XhsTokenService;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
@@ -31,6 +32,9 @@ class XhsTokenIntegrationTest {
     @Autowired
     private StringRedisTemplate redis;
 
+    @Autowired
+    private XhsTokenService tokens;
+
     @DynamicPropertySource
     static void redisProperties(DynamicPropertyRegistry registry) {
         registry.add("spring.data.redis.host", () -> "127.0.0.1");
@@ -45,13 +49,14 @@ class XhsTokenIntegrationTest {
         String otherKey = KEY_PREFIX + otherAppId;
 
         JsonNode first = issue("""
-                {"app_id":"%d","secret":"test-secret","auth_code":"test-code"}
+                {"app_id":" %d ","secret":"test-secret","auth_code":"test-code"}
                 """.formatted(appId));
         assertThat(first.path("app_id").asText()).isEqualTo(Long.toString(appId));
         assertThat(first.path("user_id").asText()).isNotBlank();
         assertThat(first.path("virtual_seller_id").asText()).isNotBlank();
         String firstToken = first.path("access_token").asText();
         assertThat(redis.opsForValue().get(key)).isEqualTo(firstToken);
+        assertThat(tokens.authenticate(firstToken)).contains(Long.toString(appId));
 
         String otherToken = issue("""
                 {"app_id":"%d","secret":"test-secret","auth_code":"test-code"}
@@ -66,6 +71,10 @@ class XhsTokenIntegrationTest {
         assertThat(second.has("user_id")).isFalse();
         assertThat(redis.opsForValue().get(key)).isEqualTo(secondToken);
         assertThat(redis.opsForValue().get(otherKey)).isEqualTo(otherToken);
+        assertThat(tokens.authenticate(firstToken)).isEmpty();
+        assertThat(redis.hasKey("sandbox:xhs:token-app:" + firstToken)).isFalse();
+        assertThat(tokens.authenticate(secondToken)).contains(Long.toString(appId));
+        assertThat(tokens.authenticate(otherToken)).contains(Long.toString(otherAppId));
         assertThat(redis.getExpire(key, TimeUnit.SECONDS))
                 .isBetween(second.path("access_token_expires_in").asLong() - 5,
                         second.path("access_token_expires_in").asLong());

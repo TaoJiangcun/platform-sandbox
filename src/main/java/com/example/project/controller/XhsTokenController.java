@@ -2,19 +2,15 @@ package com.example.project.controller;
 
 import com.example.project.model.dto.XhsTokenRequest;
 import com.example.project.model.dto.XhsTokenResponse;
-import com.example.project.model.dto.XhsTokenResponse.TokenData;
 import com.example.project.service.XhsTokenService;
-import com.fasterxml.jackson.databind.JsonNode;
+import com.example.project.service.XhsTokenService.IssueResult;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import java.time.Duration;
-import org.springframework.dao.DataAccessException;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
@@ -22,9 +18,6 @@ import org.springframework.web.bind.annotation.RestController;
 @Tag(name = "小红书沙箱授权")
 @RestController
 public class XhsTokenController {
-    private static final String MOCK_REFRESH_TOKEN = "sandbox-xhs-refresh";
-    private static final long REFRESH_TOKEN_CACHE_SECONDS = Duration.ofDays(1).toSeconds();
-
     private final XhsTokenService tokenService;
 
     public XhsTokenController(XhsTokenService tokenService) {
@@ -40,28 +33,14 @@ public class XhsTokenController {
     @PostMapping(path = "/xhs/oauth/token", consumes = MediaType.APPLICATION_JSON_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<XhsTokenResponse> issueToken(@RequestBody XhsTokenRequest request) {
-        JsonNode appIdValue = request.appId();
-        boolean validAppId = appIdValue != null && (appIdValue.isTextual() || appIdValue.isIntegralNumber())
-                && StringUtils.hasText(appIdValue.asText());
-        boolean initial = StringUtils.hasText(request.authCode());
-        boolean refresh = StringUtils.hasText(request.refreshToken());
-        if (!validAppId || !StringUtils.hasText(request.secret()) || initial == refresh) {
-            return ResponseEntity.badRequest().body(new XhsTokenResponse(false,
-                    "app_id must be a nonblank string or integer; secret and exactly one of auth_code or refresh_token are required",
-                    null));
-        }
+        return toHttpResponse(tokenService.issueToken(request));
+    }
 
-        String appId = appIdValue.asText().strip();
-        try {
-            String token = tokenService.issueToken(appId);
-            TokenData data = new TokenData(appId, token, XhsTokenService.ACCESS_TOKEN_TTL.toSeconds(),
-                    MOCK_REFRESH_TOKEN, REFRESH_TOKEN_CACHE_SECONDS, initial ? "sandbox-user" : null,
-                    initial ? "sandbox-seller" : null);
-            return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                    .body(new XhsTokenResponse(true, null, data));
-        } catch (DataAccessException unavailable) {
-            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
-                    .body(new XhsTokenResponse(false, "Token storage unavailable", null));
-        }
+    private ResponseEntity<XhsTokenResponse> toHttpResponse(IssueResult result) {
+        return switch (result.status()) {
+            case ISSUED -> ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result.response());
+            case INVALID_REQUEST -> ResponseEntity.badRequest().body(result.response());
+            case STORAGE_UNAVAILABLE -> ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(result.response());
+        };
     }
 }
