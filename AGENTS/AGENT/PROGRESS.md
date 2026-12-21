@@ -95,3 +95,10 @@
 - 状态：已完成。隔离 Redis 7 和 MySQL 8.4 上执行 `mvnw.cmd clean verify`，24 个测试全部通过、无跳过（含 15 个转账集成测试），覆盖 HTTP/OpenAPI 契约、先鉴权后解析、严格 JSON 校验、充值退款、幂等、并发防超扣及写入失败回滚。临时容器已清理，现有部署和业务数据库未改动。
 
 ---
+
+- 26-12-21
+- 标题：补充项目纲要的 Token 与转账说明
+- 任务：按 AGENTS/AGENT.md 登记并回填进度；在 CONTENT.md 补充两个接口的 HTTP 入口、代码入口和联调用途。对照 Controller、Service 和 README 核对路由、功能与限制，验证 Markdown 链接有效且本次只改动 CONTENT.md 和 PROGRESS.md。
+- 状态：已完成。已对照 Controller、Service 和 README 核对描述，5 个 Markdown 链接均有效，`git diff --check` 通过，仅修改这两个文档。
+
+---
