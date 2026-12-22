@@ -18,6 +18,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
 class XhsTokenControllerTest {
+    /** 验证签发成功返回 HTTP 200 和原始响应体，并设置禁止缓存。 */
     @Test
     void mapsIssuedTokenToHttp200WithoutCaching() {
         XhsTokenService service = mock(XhsTokenService.class);
@@ -34,6 +35,7 @@ class XhsTokenControllerTest {
         assertThat(response.getBody()).isSameAs(issued);
     }
 
+    /** 验证无效请求和存储不可用分别映射到 HTTP 400 和 503，并保留失败响应体。 */
     @ParameterizedTest
     @CsvSource({"INVALID_REQUEST, BAD_REQUEST", "STORAGE_UNAVAILABLE, SERVICE_UNAVAILABLE"})
     void mapsIssuanceFailures(IssueStatus issueStatus, HttpStatus httpStatus) {

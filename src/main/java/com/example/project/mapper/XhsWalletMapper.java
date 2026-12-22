@@ -16,16 +16,19 @@ import org.springframework.stereotype.Repository;
 public class XhsWalletMapper {
     private final JdbcClient jdbc;
 
+    /** 使用 JDBC 客户端访问钱包相关表。 */
     public XhsWalletMapper(JdbcClient jdbc) {
         this.jdbc = jdbc;
     }
 
+    /** 按用户 ID 查询主账户并锁定该账户行。 */
     public Optional<Account> lockAccount(String userId) {
         return jdbc.sql("SELECT id, status FROM xhs_account WHERE user_id = :userId FOR UPDATE")
                 .param("userId", userId)
                 .query((rs, row) -> new Account(rs.getLong("id"), rs.getInt("status"))).optional();
     }
 
+    /** 按虚拟卖家 ID 查询钱包及其所属账户的状态。 */
     public Optional<Wallet> findWallet(String sellerId) {
         return jdbc.sql("""
                 SELECT w.id, w.account_id, w.status, a.status AS account_status
@@ -36,6 +39,7 @@ public class XhsWalletMapper {
                         rs.getInt("status"), rs.getInt("account_status"))).optional();
     }
 
+    /** 按主账户和请求单号查询历史流水及其所属钱包和资金类型。 */
     public List<LedgerEntry> findRequestLedger(long callerId, String requestNo) {
         return jdbc.sql("""
                 SELECT l.transfer_no, l.business_no, l.direction, b.wallet_id, b.wallet_type, l.amount
@@ -47,6 +51,7 @@ public class XhsWalletMapper {
                         rs.getBigDecimal("amount"))).list();
     }
 
+    /** 查询并锁定指定钱包和资金类型的余额行。 */
     public Optional<Balance> lockBalance(long walletId, int walletType) {
         return jdbc.sql("""
                 SELECT id, balance FROM xhs_wallet_balance
@@ -55,11 +60,13 @@ public class XhsWalletMapper {
                 .query((rs, row) -> new Balance(rs.getLong("id"), rs.getBigDecimal("balance"))).optional();
     }
 
+    /** 按余额行 ID 写入记账后的余额。 */
     public void updateBalance(long balanceId, BigDecimal after) {
         jdbc.sql("UPDATE xhs_wallet_balance SET balance = :balance WHERE id = :id")
                 .param("balance", after).param("id", balanceId).update();
     }
 
+    /** 写入一侧转账流水，记录资金方向、金额和记账前后余额。 */
     public void insertLedger(String transferNo, long callerId, String businessNo, String requestNo,
                              long balanceId, String direction, BigDecimal amount, BigDecimal before,
                              BigDecimal after) {

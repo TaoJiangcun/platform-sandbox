@@ -35,12 +35,14 @@ class XhsTokenIntegrationTest {
     @Autowired
     private XhsTokenService tokens;
 
+    /** 将令牌集成测试指向本机隔离的 Redis 实例。 */
     @DynamicPropertySource
     static void redisProperties(DynamicPropertyRegistry registry) {
         registry.add("spring.data.redis.host", () -> "127.0.0.1");
         registry.add("spring.data.redis.port", () -> System.getenv("SANDBOX_TEST_REDIS_PORT"));
     }
 
+    /** 验证令牌首次签发、同应用轮换、其他应用隔离和失败请求不改写令牌。 */
     @Test
     void issuesAndReplacesOnlyTheRequestedAppsToken() {
         long appId = ThreadLocalRandom.current().nextLong(1, Long.MAX_VALUE - 1);
@@ -87,6 +89,7 @@ class XhsTokenIntegrationTest {
         assertThat(redis.opsForValue().get(key)).isEqualTo(secondToken);
     }
 
+    /** 验证 OpenAPI 仅发布令牌 POST 路由，并正确描述请求与响应结构。 */
     @Test
     void documentsOnePostAndTheActualResponse() {
         ResponseEntity<JsonNode> docs = http.getForEntity("/v3/api-docs", JsonNode.class);
@@ -102,6 +105,7 @@ class XhsTokenIntegrationTest {
         assertThat(schemas.path("TokenData").path("properties").has("access_token")).isTrue();
     }
 
+    /** 验证签发响应成功且禁止缓存，检查令牌和有效期后返回数据节点。 */
     private JsonNode issue(String body) {
         ResponseEntity<JsonNode> response = post(body);
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
@@ -115,6 +119,7 @@ class XhsTokenIntegrationTest {
         return data;
     }
 
+    /** 向令牌路由发送 JSON 并返回完整 HTTP 响应。 */
     private ResponseEntity<JsonNode> post(String body) {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);

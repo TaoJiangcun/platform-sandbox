@@ -23,10 +23,12 @@ import org.springframework.web.bind.annotation.RestController;
 public class XhsTransferController {
     private final XhsTransferService transferService;
 
+    /** 使用转账服务处理钱包充值和退款请求。 */
     public XhsTransferController(XhsTransferService transferService) {
         this.transferService = transferService;
     }
 
+    /** 将令牌和原始请求体交给转账服务，由响应体表示业务结果。 */
     @Operation(summary = "发起小红书钱包转账",
             description = "充值从主账户自己的钱包划出；退款仅可从已授权的广告子账户划回主账户自己的钱包。"
                     + "同一主账户重试同一个请求单号时，原参数返回原转账结果。",

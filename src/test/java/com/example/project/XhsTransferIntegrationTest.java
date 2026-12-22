@@ -56,6 +56,7 @@ class XhsTransferIntegrationTest {
     private String tokenA;
     private String tokenB;
 
+    /** 将集成测试连接到隔离的 MySQL 和 Redis，并配置测试账户授权。 */
     @DynamicPropertySource
     static void services(DynamicPropertyRegistry properties) {
         properties.add("spring.data.redis.host", () -> "127.0.0.1");
@@ -69,6 +70,7 @@ class XhsTransferIntegrationTest {
         properties.add("sandbox.xhs.transfer.refund-sellers[" + USER_A + "][0]", () -> SUB_SELLER);
     }
 
+    /** 创建钱包表，并录入主账户、子账户及各资金池的初始数据。 */
     @BeforeAll
     void createSchemaAndFixtures() {
         new ResourceDatabasePopulator(new FileSystemResource("sql/xhs_wallet_schema.sql")).execute(database);
@@ -83,6 +85,7 @@ class XhsTransferIntegrationTest {
                 """);
     }
 
+    /** 每个用例开始前恢复初始余额，并为两个应用重新签发令牌。 */
     @BeforeEach
     void resetFixtureBalancesAndIssueTokens() {
         jdbc.update("""
@@ -93,6 +96,7 @@ class XhsTransferIntegrationTest {
         tokenB = issue(APP_B);
     }
 
+    /** 验证跨账户双边记账，并确认请求单号按主账户隔离、仅匹配参数可重放。 */
     @Test
     void debitsAndCreditsDifferentAccountsAndReplaysOnlyMatchingRequests() {
         String request = requestNo();
@@ -124,6 +128,7 @@ class XhsTransferIntegrationTest {
         assertThat(ledgerCount(request)).isEqualTo(4);
     }
 
+    /** 验证先鉴权再解析 JSON，并检查应用授权、钱包状态和令牌失效处理。 */
     @Test
     void rejectsInvalidTokensBeforeJsonAndEnforcesAppAndWalletPermissions() {
         String request = requestNo();
@@ -148,6 +153,7 @@ class XhsTransferIntegrationTest {
         assertThat(ledgerCount(request)).isZero();
     }
 
+    /** 验证缺少请求体、金额类型错误和重复字段分别走预期的业务错误路径且不记账。 */
     @Test
     void preservesBusinessErrorsForMissingOrStrictlyInvalidJson() {
         String request = requestNo();
@@ -172,6 +178,7 @@ class XhsTransferIntegrationTest {
         assertThat(ledgerCount(request)).isZero();
     }
 
+    /** 验证不合法的资金类型、金额或余额不足均不会改变余额或生成流水。 */
     @Test
     void rejectsInvalidTermsOrInsufficientFundsWithoutAnyPosting() {
         String request = requestNo();
@@ -185,6 +192,7 @@ class XhsTransferIntegrationTest {
         assertThat(ledgerCount(request)).isZero();
     }
 
+    /** 验证授权子账户退回资金后，即使原资金池已清空，原请求仍可幂等重放。 */
     @Test
     void refundsFromTheAssignedSubAccountAndReplaysAfterItsBalanceIsDrained() {
         String request = requestNo();
@@ -204,6 +212,7 @@ class XhsTransferIntegrationTest {
         assertThat(ledgerCount(request)).isEqualTo(2);
     }
 
+    /** 验证令牌缺失、主账户未授权或退款方向不合法时不会记账。 */
     @Test
     void rejectsRefundsWithoutTheMatchingTokenAndAllowedWalletDirection() {
         String request = requestNo();
@@ -217,6 +226,7 @@ class XhsTransferIntegrationTest {
         assertThat(ledgerCount(request)).isZero();
     }
 
+    /** 验证任一钱包或退款子账户停用都会拒绝退款且不记账。 */
     @Test
     void rejectsRefundsWhenEitherWalletOrTheSubAccountIsDisabled() {
         String request = requestNo();
@@ -238,6 +248,7 @@ class XhsTransferIntegrationTest {
         assertThat(ledgerCount(request)).isZero();
     }
 
+    /** 验证退款资金池未开通、余额不足或金额为零时均不记账。 */
     @Test
     void rejectsRefundsWithMissingFundsPoolsOrInvalidAmounts() {
         String request = requestNo();
@@ -251,6 +262,7 @@ class XhsTransferIntegrationTest {
         assertThat(ledgerCount(request)).isZero();
     }
 
+    /** 验证两个并发的相同请求返回同一结果，且只执行一次双边记账。 */
     @Test
     void concurrentIdenticalRequestsPostOnlyOnce() throws Exception {
         String request = requestNo();
@@ -262,6 +274,7 @@ class XhsTransferIntegrationTest {
         assertThat(ledgerCount(request)).isEqualTo(2);
     }
 
+    /** 验证两个不同的并发充值请求争用余额时只有一笔成功。 */
     @Test
     void concurrentDifferentRequestsCannotOverspend() throws Exception {
         String first = requestNo();
@@ -273,6 +286,7 @@ class XhsTransferIntegrationTest {
         assertThat(ledgerCount(first) + ledgerCount(second)).isEqualTo(2);
     }
 
+    /** 验证并发退款不会超扣子账户余额。 */
     @Test
     void concurrentRefundsCannotOverspendTheSubAccount() throws Exception {
         String first = requestNo();
@@ -283,6 +297,7 @@ class XhsTransferIntegrationTest {
         assertThat(ledgerCount(first) + ledgerCount(second)).isEqualTo(2);
     }
 
+    /** 验证充值和退款在转入流水写入失败时整笔回滚，解除故障后可重试成功。 */
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void rollsBackBothBalancesAndOutgoingLedgerIfIncomingInsertFails(boolean refund) {
@@ -304,6 +319,7 @@ class XhsTransferIntegrationTest {
         assertThat(ledgerCount(request)).isEqualTo(2);
     }
 
+    /** 验证非现金划拨仅变更指定资金池，不影响双方现金余额。 */
     @Test
     void postsToTheSelectedFundsPoolWithoutTouchingCash() {
         String request = requestNo();
@@ -316,6 +332,7 @@ class XhsTransferIntegrationTest {
         assertThat(ledgerCount(request)).isEqualTo(2);
     }
 
+    /** 验证 OpenAPI 文档描述退款限制、令牌请求头及转账请求和响应结构。 */
     @Test
     void documentsTheHeaderPayloadAndResponse() {
         JsonNode docs = http.getForObject("/v3/api-docs", JsonNode.class);
@@ -328,6 +345,7 @@ class XhsTransferIntegrationTest {
                 .endsWith("/XhsTransferResponse");
     }
 
+    /** 让两个请求从同一闸门并发发出，并在限定时间内收集响应。 */
     private List<XhsTransferResponse> submitTogether(String first, String second) throws Exception {
         var go = new CountDownLatch(1);
         try (var pool = Executors.newFixedThreadPool(2)) {
@@ -338,6 +356,7 @@ class XhsTransferIntegrationTest {
         }
     }
 
+    /** 调用令牌接口并提取指定测试应用的访问令牌。 */
     private String issue(String app) {
         var response = http.postForEntity("/xhs/oauth/token", new HttpEntity<>("""
                 {"app_id":"%s","secret":"test-secret","auth_code":"test-code"}
@@ -346,12 +365,14 @@ class XhsTransferIntegrationTest {
         return response.getBody().path("data").path("access_token").asText();
     }
 
+    /** 提交转账请求，确认 HTTP 200 后返回业务响应体。 */
     private XhsTransferResponse transfer(String token, String json) {
         var response = http.postForEntity(PATH, new HttpEntity<>(json, headers(token)), XhsTransferResponse.class);
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         return response.getBody();
     }
 
+    /** 构造 JSON 请求头，并在令牌非空时附带访问令牌。 */
     private HttpHeaders headers(String token) {
         var headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
@@ -361,6 +382,7 @@ class XhsTransferIntegrationTest {
         return headers;
     }
 
+    /** 组装两个钱包使用同一资金类型的全额转账请求 JSON。 */
     private String body(String user, String from, String to, int type, String request, String amount) {
         return """
                 {"user_id":"%s","from_wallet":{"virtual_seller_id":"%s","wallet_type":%d},
@@ -369,27 +391,33 @@ class XhsTransferIntegrationTest {
                 """.formatted(user, from, type, to, type, request, request, amount);
     }
 
+    /** 生成随机请求单号，避免不同用例意外命中历史流水。 */
     private String requestNo() {
         return UUID.randomUUID().toString();
     }
 
+    /** 组装从授权子账户退回主账户钱包的请求 JSON。 */
     private String refundBody(int type, String request, String amount) {
         return body(USER_A, SUB_SELLER, SELLER_A, type, request, amount);
     }
 
+    /** 统计指定请求单号在所有账户下的流水条数。 */
     private int ledgerCount(String request) {
         return jdbc.queryForObject("SELECT COUNT(*) FROM xhs_wallet_ledger WHERE request_no = ?", Integer.class, request);
     }
 
+    /** 按余额行 ID 读取当前账面余额。 */
     private BigDecimal balance(int id) {
         return jdbc.queryForObject("SELECT balance FROM xhs_wallet_balance WHERE id = ?", BigDecimal.class, id);
     }
 
+    /** 断言两个主账户钱包的现金余额。 */
     private void balances(int cashA, int cashB) {
         assertThat(balance(1)).isEqualByComparingTo(BigDecimal.valueOf(cashA));
         assertThat(balance(2)).isEqualByComparingTo(BigDecimal.valueOf(cashB));
     }
 
+    /** 断言退款双方的现金余额，并确认另一主账户的余额未变。 */
     private void refundBalances(int agentCash, int subAccountCash) {
         balances(agentCash, 50);
         assertThat(balance(5)).isEqualByComparingTo(BigDecimal.valueOf(subAccountCash));

@@ -36,16 +36,19 @@ public class XhsTokenService {
 
     private final StringRedisTemplate redis;
 
+    /** 使用 Redis 保存和查询沙箱访问令牌。 */
     public XhsTokenService(StringRedisTemplate redis) {
         this.redis = redis;
     }
 
+    /** 校验模拟签发请求，并为对应应用签发或刷新访问令牌。 */
     public IssueResult issueToken(XhsTokenRequest request) {
         return validateAndNormalize(request)
                 .map(this::issueValidatedToken)
                 .orElseGet(this::invalidRequest);
     }
 
+    /** 仅在令牌是应用当前有效令牌时返回应用 ID。 */
     public Optional<String> authenticate(String token) {
         if (!isValidAccessToken(token)) {
             return Optional.empty();
@@ -53,6 +56,7 @@ public class XhsTokenService {
         return findCurrentTokenApp(token);
     }
 
+    /** 规范化字符串或整数应用 ID，并要求密钥非空、两种模拟凭据恰好提供一种。 */
     private Optional<ValidatedIssueRequest> validateAndNormalize(XhsTokenRequest request) {
         JsonNode appId = request.appId();
         boolean initial = StringUtils.hasText(request.authCode());
@@ -65,6 +69,7 @@ public class XhsTokenService {
         return Optional.of(new ValidatedIssueRequest(appId.asText().strip(), initial));
     }
 
+    /** 替换当前令牌，并在 Redis 写入失败时返回存储不可用结果。 */
     private IssueResult issueValidatedToken(ValidatedIssueRequest request) {
         try {
             String token = replaceAccessToken(request.appId());
@@ -74,10 +79,12 @@ public class XhsTokenService {
         }
     }
 
+    /** 在访问 Redis 前检查令牌是否非空白且未超过长度限制。 */
     private boolean isValidAccessToken(String token) {
         return StringUtils.hasText(token) && token.length() <= 128;
     }
 
+    /** 原子写入新令牌及其反向索引，并移除旧令牌的反向索引。 */
     private String replaceAccessToken(String appId) {
         String token = "sandbox-xhs-" + UUID.randomUUID();
         Long written = redis.execute(REPLACE_TOKEN, List.of(KEY_PREFIX + appId, APP_BY_TOKEN_PREFIX + token),
@@ -88,6 +95,7 @@ public class XhsTokenService {
         return token;
     }
 
+    /** 根据反向索引定位应用，并核对该应用记录的当前令牌。 */
     private Optional<String> findCurrentTokenApp(String token) {
         var values = redis.opsForValue();
         String appId = values.get(APP_BY_TOKEN_PREFIX + token);
@@ -97,6 +105,7 @@ public class XhsTokenService {
         return Optional.empty();
     }
 
+    /** 构建签发成功结果，仅在首次签发时附带模拟用户和卖家标识。 */
     private IssueResult issued(ValidatedIssueRequest request, String token) {
         TokenData data = new TokenData(request.appId(), token, ACCESS_TOKEN_TTL.toSeconds(),
                 MOCK_REFRESH_TOKEN, REFRESH_TOKEN_CACHE_SECONDS, request.initial() ? "sandbox-user" : null,
@@ -104,10 +113,12 @@ public class XhsTokenService {
         return new IssueResult(IssueStatus.ISSUED, new XhsTokenResponse(true, null, data));
     }
 
+    /** 构建包含参数要求说明的无效请求结果。 */
     private IssueResult invalidRequest() {
         return failed(IssueStatus.INVALID_REQUEST, INVALID_REQUEST_MESSAGE);
     }
 
+    /** 封装签发失败状态和说明，不返回令牌数据。 */
     private IssueResult failed(IssueStatus status, String message) {
         return new IssueResult(status, new XhsTokenResponse(false, message, null));
     }

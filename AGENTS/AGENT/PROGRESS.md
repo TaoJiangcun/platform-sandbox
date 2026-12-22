@@ -102,3 +102,10 @@
 - 状态：已完成。已对照 Controller、Service 和 README 核对描述，5 个 Markdown 链接均有效，`git diff --check` 通过，仅修改这两个文档。
 
 ---
+
+- 26-12-22
+- 标题：补齐 Java 方法注释
+- 任务：按 AGENTS/AGENT.md 为 src/main/java 和 src/test/java 中显式声明的方法及构造器添加中文注释，保留方法间空行及现有实现和 OpenAPI 注解；核对方法注释覆盖率及纯注释差异，运行不依赖 MySQL/Redis 的现有单元测试验证编译与回归。
+- 状态：已完成。Java 语法树检查确认 96 个显式声明的方法及构造器均有 Javadoc，相邻方法之间保留空行；源码差异仅包含注释，`git diff --check` 通过。Maven 单元测试 7 个全部通过；未运行依赖 MySQL/Redis 的集成测试。
+
+---

@@ -28,6 +28,7 @@ class XhsTokenServiceTest {
     @Mock
     private ValueOperations<String, String> values;
 
+    /** 验证同时提供授权码和刷新令牌时直接拒绝请求，不访问 Redis。 */
     @Test
     void rejectsConflictingCredentialsBeforeAccessingRedis() {
         XhsTokenService service = new XhsTokenService(redis);
@@ -41,6 +42,7 @@ class XhsTokenServiceTest {
         verifyNoInteractions(redis);
     }
 
+    /** 验证 Redis 写入失败时不返回令牌，也不暴露底层连接细节。 */
     @Test
     void doesNotReturnATokenWhenRedisWriteFails() {
         when(redis.execute(org.mockito.ArgumentMatchers.<RedisScript<Long>>notNull(),
@@ -55,6 +57,7 @@ class XhsTokenServiceTest {
         assertThat(result.response()).isEqualTo(new XhsTokenResponse(false, "Token storage unavailable", null));
     }
 
+    /** 验证空值、纯空白或超长令牌在访问 Redis 前就被拒绝。 */
     @Test
     void rejectsInvalidAccessTokensBeforeAccessingRedis() {
         XhsTokenService service = new XhsTokenService(redis);
@@ -65,6 +68,7 @@ class XhsTokenServiceTest {
         verifyNoInteractions(redis);
     }
 
+    /** 验证存在反向索引但已不是应用当前令牌的旧令牌不能通过鉴权。 */
     @Test
     void rejectsTokenIfReverseIndexDoesNotMatchTheCurrentToken() {
         when(redis.opsForValue()).thenReturn(values);

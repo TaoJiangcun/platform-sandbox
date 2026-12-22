@@ -20,10 +20,12 @@ import org.springframework.web.bind.annotation.RestController;
 public class XhsTokenController {
     private final XhsTokenService tokenService;
 
+    /** 使用令牌服务处理签发和刷新请求。 */
     public XhsTokenController(XhsTokenService tokenService) {
         this.tokenService = tokenService;
     }
 
+    /** 接收首次签发或刷新请求，并将服务结果转换为 HTTP 响应。 */
     @Operation(summary = "获取或刷新小红书沙箱令牌",
             description = "首次获取传 auth_code，刷新传 refresh_token。每次成功都会替换该应用的当前 access token。"
                     + "仅接收模拟凭据，不执行真实授权校验。")
@@ -36,6 +38,7 @@ public class XhsTokenController {
         return toHttpResponse(tokenService.issueToken(request));
     }
 
+    /** 映射签发状态为 HTTP 状态码，并禁止缓存成功响应。 */
     private ResponseEntity<XhsTokenResponse> toHttpResponse(IssueResult result) {
         return switch (result.status()) {
             case ISSUED -> ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result.response());

@@ -3,6 +3,7 @@ package com.example.project.model.entity;
 import java.math.BigDecimal;
 
 public final class XhsWalletRows {
+    /** 禁止实例化用于归组钱包数据库行类型的外层类。 */
     private XhsWalletRows() {
     }
 

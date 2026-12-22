@@ -48,6 +48,7 @@ public class XhsTransferService {
     private final ObjectReader requestReader;
     private final TransactionTemplate transactions;
 
+    /** 初始化严格的转账请求解析器和读已提交事务模板。 */
     public XhsTransferService(XhsTokenService tokens, XhsWalletMapper wallets, XhsTransferProperties permissions,
                               ObjectMapper mapper, PlatformTransactionManager transactionManager) {
         this.tokens = tokens;
@@ -58,6 +59,7 @@ public class XhsTransferService {
         this.transactions.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     }
 
+    /** 先验证令牌，再解析请求并核对权限，最后在事务中处理划拨。 */
     public XhsTransferResponse transfer(String token, byte[] body) {
         String responseId = newReference();
         try {
@@ -72,10 +74,12 @@ public class XhsTransferService {
         }
     }
 
+    /** 验证沙箱访问令牌并返回对应的应用 ID。 */
     private String authenticateCaller(String token) {
         return tokens.authenticate(token).orElseThrow(() -> rejected(401, "access_token错误"));
     }
 
+    /** 创建仅用于转账的解析器，拒绝隐式类型转换、重复字段、未知字段和尾随内容。 */
     private static ObjectReader transferReader(ObjectMapper mapper) {
         ObjectMapper strict = mapper.copy();
         strict.coercionConfigFor(LogicalType.Textual)
@@ -92,6 +96,7 @@ public class XhsTransferService {
                 .without(DeserializationFeature.ACCEPT_FLOAT_AS_INT);
     }
 
+    /** 解析请求体并校验参与方标识，区分请求体缺失与 JSON 格式错误。 */
     private XhsTransferRequest readRequest(byte[] body) {
         if (body == null) {
             throw rejected(400, "缺少转账请求");
@@ -105,6 +110,7 @@ public class XhsTransferService {
         }
     }
 
+    /** 检查主账户 ID 和两侧钱包的虚拟卖家 ID 是否齐全、合规。 */
     private void validateParticipants(XhsTransferRequest request) {
         if (request == null || !validId(request.userId()) || request.fromWallet() == null
                 || !validId(request.fromWallet().virtualSellerId()) || request.toWallet() == null
@@ -113,16 +119,19 @@ public class XhsTransferService {
         }
     }
 
+    /** 确认该应用已获准操作请求指定的主账户。 */
     private void authorizeCaller(String appId, String userId) {
         if (!userId.equals(permissions.appUsers().get(appId))) {
             throw rejected(403, "该应用未授权操作此主账户");
         }
     }
 
+    /** 将账户加锁、幂等检查及双边记账放在同一个事务中执行。 */
     private Data executeInTransaction(XhsTransferRequest request) {
         return transactions.execute(status -> replayOrPost(prepareTransfer(request)));
     }
 
+    /** 锁定主账户，查询可用钱包，并验证划拨方向和转账条件。 */
     private ValidatedTransfer prepareTransfer(XhsTransferRequest request) {
         long callerId = lockActiveCaller(request.userId());
         Wallet from = activeWallet(request.fromWallet().virtualSellerId());
@@ -131,17 +140,20 @@ public class XhsTransferService {
         return validateTerms(request, callerId, from.id(), to.id());
     }
 
+    /** 锁定启用的主账户，使同一主账户的转账请求串行处理。 */
     private long lockActiveCaller(String userId) {
         // Even conflicting retries with different wallets share this caller lock.
         return wallets.lockAccount(userId).filter(account -> account.status() == 1)
                 .orElseThrow(() -> rejected(403, "主账户不存在或已停用")).id();
     }
 
+    /** 查询钱包，并要求钱包和所属账户均处于启用状态。 */
     private Wallet activeWallet(String sellerId) {
         return wallets.findWallet(sellerId).filter(wallet -> wallet.status() == 1 && wallet.ownerStatus() == 1)
                 .orElseThrow(() -> rejected(403, "钱包不存在或已停用"));
     }
 
+    /** 禁止同钱包划拨，只允许主账户自有钱包转出，或授权子账户退回主账户钱包。 */
     private void authorizeDirection(XhsTransferRequest request, long callerId, Wallet from, Wallet to) {
         if (from.id() == to.id()) {
             throw rejected(400, "转入和转出钱包不能相同");
@@ -156,6 +168,7 @@ public class XhsTransferService {
         throw rejected(403, "主账户无权按此方向在两个钱包之间划拨");
     }
 
+    /** 校验单号、两侧资金类型、全额划拨要求及金额，组装记账参数。 */
     private ValidatedTransfer validateTerms(XhsTransferRequest request, long callerId, long fromId, long toId) {
         if (!validId(request.businessNo()) || !validId(request.requestNo())) {
             throw rejected(400, "business_no 和 request_no 必填，且最长 64 字符");
@@ -171,6 +184,7 @@ public class XhsTransferService {
         return new ValidatedTransfer(callerId, fromId, toId, type, request.businessNo(), request.requestNo(), amount);
     }
 
+    /** 解析符合位数限制且大于零的十进制金额字符串。 */
     private BigDecimal validateAmount(String value) {
         if (value == null || !AMOUNT.matcher(value).matches()) {
             throw rejected(400, "amount 必须是最多 14 位整数、6 位小数的十进制字符串");
@@ -182,11 +196,13 @@ public class XhsTransferService {
         return amount;
     }
 
+    /** 根据主账户和请求单号决定重放原结果还是执行新记账。 */
     private Data replayOrPost(ValidatedTransfer transfer) {
         var previous = wallets.findRequestLedger(transfer.callerId(), transfer.requestNo());
         return previous.isEmpty() ? moveFunds(transfer) : replay(previous, transfer);
     }
 
+    /** 核对原转账的双边流水及请求参数，完全匹配时返回原结果。 */
     private Data replay(List<LedgerEntry> entries, ValidatedTransfer transfer) {
         LedgerEntry out = entry(entries, "OUT");
         LedgerEntry in = entry(entries, "IN");
@@ -199,16 +215,19 @@ public class XhsTransferService {
         return completed(out.transferNo(), out.amount());
     }
 
+    /** 查找指定方向的流水，缺失时报告数据完整性错误。 */
     private LedgerEntry entry(List<LedgerEntry> entries, String direction) {
         return entries.stream().filter(entry -> direction.equals(entry.direction())).findFirst()
                 .orElseThrow(() -> new DataIntegrityViolationException("Missing transfer ledger entry"));
     }
 
+    /** 比对业务单号、钱包、资金类型和金额，金额比较忽略小数尾零。 */
     private boolean matches(LedgerEntry entry, ValidatedTransfer transfer, long walletId) {
         return entry.businessNo().equals(transfer.businessNo()) && entry.walletId() == walletId
                 && entry.walletType() == transfer.walletType() && entry.amount().compareTo(transfer.amount()) == 0;
     }
 
+    /** 锁定双边余额并校验变动后金额，再完成扣款、入账和双边流水记录。 */
     private Data moveFunds(ValidatedTransfer transfer) {
         LockedBalances balances = lockBalances(transfer);
         BigDecimal debitAfter = balances.debit().amount().subtract(transfer.amount());
@@ -220,6 +239,7 @@ public class XhsTransferService {
         return completed(transferNo, transfer.amount());
     }
 
+    /** 按钱包 ID 升序加锁，再按转出、转入顺序返回余额。 */
     private LockedBalances lockBalances(ValidatedTransfer transfer) {
         // Lock both balance rows in wallet-ID order, regardless of the direction of the transfer.
         boolean debitFirst = transfer.fromId() < transfer.toId();
@@ -228,6 +248,7 @@ public class XhsTransferService {
         return debitFirst ? new LockedBalances(first, second) : new LockedBalances(second, first);
     }
 
+    /** 拒绝转出余额为负或转入余额超出存储上限的划拨。 */
     private void validateBalanceChanges(BigDecimal debitAfter, BigDecimal creditAfter) {
         if (debitAfter.signum() < 0) {
             throw rejected(422, "转出钱包资金余额不足");
@@ -237,10 +258,12 @@ public class XhsTransferService {
         }
     }
 
+    /** 锁定指定资金类型的余额，拒绝未开通该资金类型的钱包。 */
     private Balance lockBalance(long walletId, int type) {
         return wallets.lockBalance(walletId, type).orElseThrow(() -> rejected(422, "钱包未开通该资金类型"));
     }
 
+    /** 更新一侧余额并追加包含变动前后余额的流水。 */
     private void postEntry(ValidatedTransfer transfer, String transferNo, Balance balance, String direction,
                            BigDecimal after) {
         wallets.updateBalance(balance.id(), after);
@@ -248,32 +271,39 @@ public class XhsTransferService {
                 balance.id(), direction, transfer.amount(), balance.amount(), after);
     }
 
+    /** 将全额划拨的申请金额和实际金额统一格式化为无多余尾零的十进制字符串。 */
     private Data completed(String transferNo, BigDecimal amount) {
         String text = amount.stripTrailingZeros().toPlainString();
         return new Data(transferNo, text, text);
     }
 
+    /** 封装成功响应，附带响应标识和已完成的转账数据。 */
     private XhsTransferResponse successResponse(String responseId, Data data) {
         return new XhsTransferResponse(true, 0, null, responseId, data);
     }
 
+    /** 封装失败响应，只返回响应标识、业务错误码和说明，不附带转账数据。 */
     private XhsTransferResponse failureResponse(String responseId, int code, String message) {
         return new XhsTransferResponse(false, code, message, responseId, null);
     }
 
+    /** 记录数据访问或事务异常的类型，并返回不暴露底层细节的失败响应。 */
     private XhsTransferResponse unavailableResponse(String responseId, RuntimeException failure) {
         LOG.warn("Sandbox transfer {} could not be processed: {}", responseId, failure.getClass().getSimpleName());
         return failureResponse(responseId, 503, "转账暂时无法处理");
     }
 
+    /** 为响应标识或转账流水号生成随机 UUID。 */
     private String newReference() {
         return UUID.randomUUID().toString();
     }
 
+    /** 检查标识非空白、长度不超过 64 字符且首尾无空白。 */
     private boolean validId(String value) {
         return value != null && !value.isBlank() && value.length() <= 64 && value.equals(value.strip());
     }
 
+    /** 创建携带业务错误码和说明的转账拒绝异常。 */
     private static Rejected rejected(int code, String reason) {
         return new Rejected(code, reason);
     }
@@ -288,6 +318,7 @@ public class XhsTransferService {
     private static final class Rejected extends RuntimeException {
         private final int code;
 
+        /** 保存业务错误码，并将拒绝原因作为异常消息。 */
         private Rejected(int code, String reason) {
             super(reason);
             this.code = code;
