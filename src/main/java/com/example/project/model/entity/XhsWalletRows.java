@@ -16,6 +16,9 @@ public final class XhsWalletRows {
     public record Balance(long id, BigDecimal amount) {
     }
 
+    public record SellerBalance(String sellerId, Integer walletType, BigDecimal amount) {
+    }
+
     public record LedgerEntry(String transferNo, String businessNo, String direction, long walletId,
                               int walletType, BigDecimal amount) {
     }

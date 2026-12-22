@@ -109,3 +109,52 @@
 - 状态：已完成。Java 语法树检查确认 96 个显式声明的方法及构造器均有 Javadoc，相邻方法之间保留空行；源码差异仅包含注释，`git diff --check` 通过。Maven 单元测试 7 个全部通过；未运行依赖 MySQL/Redis 的集成测试。
 
 ---
+
+- 26-12-22
+- 标题：补充小红书聚光 API 请求与响应格式
+- 任务：按 AGENTS/AGENT.md 登记并回填进度；仅在 markdown/平台API调用清单.md 的小红书聚光章节补充四类调用的 Semple 请求、响应和状态判定示例，以及当前沙箱覆盖范围。对照 Semple 源码核对字段与配置键，验证 JSON 示例、章节内链接和文档差异，不修改代码或调用外部接口。
+- 状态：已完成。已对照 Semple 源码核对配置键、请求与响应字段及状态判定；11 个 JSON 示例可解析、4 个章节内链接有效，其他平台章节未变，`git diff --check` 通过。未修改代码或调用外部接口。
+
+---
+
+- 26-12-22
+- 标题：拆分小红书沙箱首次获取与刷新 Token 接口
+- 任务：按公共约定与 Controller 注解规范修改沙箱 Token Controller、Service、请求 DTO、相关测试、README 和项目纲要。保留首次获取路由并新增刷新路由，分别校验授权码和刷新令牌；保持成功响应与 Redis 轮换行为。在隔离 Redis/MySQL 上验证两条路由、错误请求、OpenAPI 契约和转账回归，不修改 Semple 配置或现有部署。
+- 状态：已完成。隔离 Redis 7 和 MySQL 8.4 上执行 `mvnw.cmd clean verify`，25 个测试全部通过、无跳过，覆盖两条路由、混传和错传凭据拒绝、令牌轮换及应用隔离、OpenAPI 和转账回归；`git diff --check` 通过。临时容器已清理，Semple 配置和现有部署未改动。
+
+---
+
+- 26-12-22
+- 标题：撤销小红书沙箱 Token 接口拆分
+- 任务：按公共约定和 Controller 注解规范撤销上一任务对 Token Controller、Service、请求 DTO、测试、README 和项目纲要的改动，恢复同一 POST 路由处理首次获取和刷新。核对差异范围，在隔离 Redis/MySQL 上验证原接口、OpenAPI 和转账回归，保留原有文档改动，不改现有部署。
+- 状态：已完成。源码、测试、README 和项目纲要均已恢复到拆分前，移除了新增的刷新 DTO；原有 API 清单改动未变。隔离 Redis 7 和 MySQL 8.4 上执行 `mvnw.cmd clean verify`，24 个测试全部通过、无跳过，覆盖同路由获取和刷新、OpenAPI 和转账回归。`git diff --check` 通过，临时容器已清理，现有部署未改动。
+
+---
+
+- 26-12-22
+- 标题：拆分小红书 Token 与转账 Service 接口和实现
+- 任务：按 AGENTS/AGENT.md 和公共约定，在 service 保留 XhsTokenService、XhsTransferService 的公开方法契约及 Token 返回类型，在 service.impl 放置 Spring 实现；调整直接构造 Token Service 的单元测试。核对调用方仍依赖接口、原有业务逻辑和 mysql profile 不变，在隔离 Redis/MySQL 上运行 Maven 全量回归，不修改现有部署或业务数据。
+- 状态：已完成。核对两个实现仅有接口拆分所需的结构调整，原有业务逻辑和 mysql profile 不变，Controller 仍按接口注入。隔离 Redis 7 和 MySQL 8.4 上执行 `mvnw.cmd clean verify`，24 个测试全部通过、无跳过；`git diff --check` 通过。临时容器已清理，现有部署和业务数据未改动。
+
+---
+
+- 26-12-22
+- 标题：编写小红书主子账户迁移 SQL
+- 任务：按 AGENTS/AGENT.md 登记进度，在 sql 目录新增 MySQL 8.0.16+ 存量迁移脚本，为 xhs_account 添加可空主账户 ID、普通索引和自关联外键，附上存量数据核对说明；核对差异并在隔离 MySQL 验证多个子账户可挂同一主账户、无效引用被拒绝且原有钱包关系不变。不修改原建表脚本、应用代码或现有数据库。
+- 状态：已完成。隔离 MySQL 8.4.13 验证迁移保留原有账户、钱包及余额，同一主账户可挂多个子账户，不存在的主账户引用、删除仍有子账户的主账户及重复开钱包均被拒绝。差异检查通过，临时容器已移除，未修改现有数据库。
+
+---
+
+- 26-12-22
+- 标题：实现小红书沙箱转账查单
+- 任务：按公共约定和 Controller 注解规范修改转账 Controller、Service 接口与实现、钱包 Mapper，新增查单 DTO，补充转账集成测试、README、项目纲要及平台 API 清单。复用沙箱令牌和主账户授权，按主账户及请求单号只读查询同单号双边流水并核对交易钱包；双边匹配返回 SUCCESS，其余查询失败，不推断 FAIL 或 PROCESSING。验证 JSON、账户隔离、充值退款查单、不完整流水、OpenAPI 及原转账回归；不改 SQL 表结构、现有部署或业务数据库。
+- 状态：已完成。隔离 MySQL 8.4 和 Redis 7 上执行 `mvnw.cmd clean verify`，28 项测试全部通过、无跳过，覆盖查单报文、充值及退款、授权隔离、非交易钱包、缺失或不匹配的双边流水、OpenAPI 和现有转账回归。`git diff --check` 通过，临时容器已清理，未改现有部署或业务数据库。
+
+---
+
+- 26-12-22
+- 标题：实现小红书沙箱账户与钱包余额查询
+- 任务：按公共约定和 Controller 注解规范新增钱包余额查询路由及 DTO，修改转账 Controller、Service 接口与实现、钱包 Mapper 和行类型，补充集成测试、README、项目纲要与平台 API 清单。按调用方授权和虚拟卖家 ID 列表只读查询各资金类型余额，验证 Semple 报文、批量查询、权限隔离、异常请求、不修改记账数据、OpenAPI 和原转账回归；不修改 SQL 表结构、现有部署或业务数据库。
+- 状态：已完成。隔离 MySQL 8.4 和 Redis 7 上执行 `mvnw.cmd clean verify`，31 项测试全部通过、无跳过；覆盖批量报文、精度及缺项补零、调用方与钱包权限、异常输入、余额及流水不变、OpenAPI 和原接口回归。`git diff --check` 及文档 JSON 检查通过，临时容器已清理，未改表结构、现有部署或业务数据库。
+
+---

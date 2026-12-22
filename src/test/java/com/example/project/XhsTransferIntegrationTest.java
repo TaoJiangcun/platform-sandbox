@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.example.project.model.dto.XhsTransferResponse;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.List;
@@ -41,6 +42,8 @@ import org.springframework.test.context.DynamicPropertySource;
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class XhsTransferIntegrationTest {
     private static final String PATH = "/xhs/transfer";
+    private static final String QUERY_PATH = "/xhs/transfer/query";
+    private static final String BALANCE_QUERY_PATH = "/xhs/wallet/balance/query";
     private static final String APP_A = "transfer-test-a";
     private static final String APP_B = "transfer-test-b";
     private static final String USER_A = "test-user-a";
@@ -50,6 +53,7 @@ class XhsTransferIntegrationTest {
     private static final String SUB_SELLER = "test-sub-wallet-a";
 
     @Autowired private TestRestTemplate http;
+    @Autowired private ObjectMapper json;
     @Autowired private DataSource database;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private StringRedisTemplate redis;
@@ -332,7 +336,154 @@ class XhsTransferIntegrationTest {
         assertThat(ledgerCount(request)).isEqualTo(2);
     }
 
-    /** 验证 OpenAPI 文档描述退款限制、令牌请求头及转账请求和响应结构。 */
+    /** 查到充值与退款的双边流水后只返回成功状态，不重复记账。 */
+    @Test
+    void queriesPostedRechargeAndRefundWithoutChangingBalancesOrLedger() {
+        String recharge = requestNo();
+        String refund = requestNo();
+        assertThat(transfer(tokenA, body(USER_A, SELLER_A, SELLER_B, 0, recharge, "10")).success()).isTrue();
+        assertThat(transfer(tokenA, refundBody(0, refund, "20")).success()).isTrue();
+
+        for (JsonNode result : List.of(query(tokenA, USER_A, SELLER_B, recharge),
+                query(tokenA, USER_A, SUB_SELLER, refund), query(tokenA, USER_A, SELLER_A, refund))) {
+            assertThat(result.path("success").asBoolean()).isTrue();
+            assertThat(result.size()).isEqualTo(2);
+            assertThat(result.path("data").size()).isEqualTo(1);
+            assertThat(result.path("data").path("status").asText()).isEqualTo("SUCCESS");
+        }
+        assertThat(ledgerCount(recharge)).isEqualTo(2);
+        assertThat(ledgerCount(refund)).isEqualTo(2);
+        balances(110, 60);
+        assertThat(balance(5)).isEqualByComparingTo("40");
+    }
+
+    /** 查单授权按主账户隔离，同号的其他订单或非交易钱包均不能误匹配。 */
+    @Test
+    void isolatesCallersAndRequiresTheSellerToBeAPartyToTheTransfer() {
+        String request = requestNo();
+        assertThat(transfer(tokenA, refundBody(0, request, "20")).success()).isTrue();
+        assertThat(transfer(tokenB, body(USER_B, SELLER_B, SELLER_A, 0, request, "10")).success()).isTrue();
+
+        assertThat(query(tokenB, USER_B, SELLER_B, request).path("success").asBoolean()).isTrue();
+        assertQueryFailure(query(tokenB, USER_A, SUB_SELLER, request));
+        assertQueryFailure(query(tokenB, USER_B, SUB_SELLER, request));
+        assertQueryFailure(query(tokenA, USER_A, SELLER_B, request));
+        assertQueryFailure(query(null, USER_A, SUB_SELLER, request));
+    }
+
+    /** 未曾入账、两条流水单号不一致或只剩单边均不是可确认的转账状态。 */
+    @Test
+    void reportsQueryFailureForMissingOrInconsistentEntries() {
+        String request = requestNo();
+        JsonNode missing = query(tokenA, USER_A, SELLER_B, request);
+        assertQueryFailure(missing);
+        assertThat(missing.path("msg").asText()).isEqualTo("查询失败");
+
+        var posted = transfer(tokenA, body(USER_A, SELLER_A, SELLER_B, 0, request, "10"));
+        assertThat(posted.success()).isTrue();
+        assertQueryFailure(query(tokenA, USER_A, SELLER_B, posted.data().transferNo()));
+
+        assertThat(jdbc.update("""
+                UPDATE xhs_wallet_ledger SET transfer_no = ? WHERE request_no = ? AND direction = 'IN'
+                """, requestNo(), request)).isEqualTo(1);
+        assertQueryFailure(query(tokenA, USER_A, SELLER_B, request));
+        assertThat(jdbc.update("DELETE FROM xhs_wallet_ledger WHERE request_no = ? AND direction = 'IN'",
+                request)).isEqualTo(1);
+        assertQueryFailure(query(tokenA, USER_A, SELLER_A, request));
+    }
+
+    /** 拒绝缺字段、标识类型错误和重复字段，仍返回 HTTP 200 业务失败。 */
+    @Test
+    void rejectsInvalidQueryBodies() {
+        for (String invalid : List.of("null", "{",
+                """
+                {"user_id":"%s","virtual_seller_id":"%s"}
+                """.formatted(USER_A, SELLER_A),
+                """
+                {"user_id":"%s","virtual_seller_id":"%s","request_no":123}
+                """.formatted(USER_A, SELLER_A),
+                """
+                {"user_id":"%s","virtual_seller_id":"%s","request_no":"one","request_no":"two"}
+                """.formatted(USER_A, SELLER_A))) {
+            var response = http.postForEntity(QUERY_PATH, new HttpEntity<>(invalid, headers(tokenA)), JsonNode.class);
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+            assertQueryFailure(response.getBody());
+        }
+    }
+
+    /** 验证批量查询按请求顺序去重、填零和保留精度，且不改余额和流水。 */
+    @Test
+    void queriesOwnAndGrantedWalletBalancesWithoutChangingTheDatabase() throws Exception {
+        jdbc.update("UPDATE xhs_wallet_balance SET balance = 60.123456 WHERE id = 5");
+        var originalBalances = jdbc.queryForList("SELECT * FROM xhs_wallet_balance ORDER BY id");
+        Long originalLedgerCount = jdbc.queryForObject("SELECT COUNT(*) FROM xhs_wallet_ledger", Long.class);
+
+        JsonNode result = postBalanceQuery(tokenA, """
+                {"user_id":"%s","virtual_seller_id_list":["%s","%s","%s","%s","missing"]}
+                """.formatted(USER_A, SUB_SELLER, SELLER_A, SELLER_B, SUB_SELLER));
+        assertThat(result).isEqualTo(json.readTree("""
+                {"success":true,"data":{"wallet_balance_list":[
+                  {"virtual_seller_id":"%s","balance_list":[
+                    {"wallet_type":0,"available_balance":"60.123456"},
+                    {"wallet_type":1,"available_balance":"0.00"},
+                    {"wallet_type":4,"available_balance":"40.00"}]},
+                  {"virtual_seller_id":"%s","balance_list":[
+                    {"wallet_type":0,"available_balance":"100.00"},
+                    {"wallet_type":1,"available_balance":"20.00"},
+                    {"wallet_type":4,"available_balance":"0.00"}]}
+                ]}}
+                """.formatted(SUB_SELLER, SELLER_A)));
+        assertThat(jdbc.queryForList("SELECT * FROM xhs_wallet_balance ORDER BY id")).isEqualTo(originalBalances);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM xhs_wallet_ledger", Long.class)).isEqualTo(originalLedgerCount);
+    }
+
+    /** 验证不返回无权限、未匹配和停用的钱包，并拒绝停用的调用方。 */
+    @Test
+    void filtersUnavailableBalanceTargetsAndRejectsInactiveCaller() throws Exception {
+        String targets = """
+                {"user_id":"%s","virtual_seller_id_list":["%s","%s","missing"]}
+                """.formatted(USER_B, SUB_SELLER, SELLER_A);
+        JsonNode empty = json.readTree("{\"success\":true,\"data\":{\"wallet_balance_list\":[]}}");
+        assertThat(postBalanceQuery(tokenB, targets)).isEqualTo(empty);
+
+        String own = """
+                {"user_id":"%s","virtual_seller_id_list":["%s"]}
+                """.formatted(USER_B, SELLER_B);
+        assertThat(postBalanceQuery(tokenB, own).path("data").path("wallet_balance_list").size()).isEqualTo(1);
+        jdbc.update("UPDATE xhs_wallet SET status = 0 WHERE id = 2");
+        try {
+            assertThat(postBalanceQuery(tokenB, own)).isEqualTo(empty);
+        } finally {
+            jdbc.update("UPDATE xhs_wallet SET status = 1 WHERE id = 2");
+        }
+        jdbc.update("UPDATE xhs_account SET status = 0 WHERE id = 2");
+        try {
+            assertQueryFailure(postBalanceQuery(tokenB, own));
+        } finally {
+            jdbc.update("UPDATE xhs_account SET status = 1 WHERE id = 2");
+        }
+    }
+
+    /** 验证令牌优先校验、应用隔离和严格的余额查询 JSON 校验。 */
+    @Test
+    void rejectsUnauthorizedAndMalformedBalanceQueries() {
+        String valid = """
+                {"user_id":"%s","virtual_seller_id_list":["%s"]}
+                """.formatted(USER_A, SELLER_A);
+        JsonNode noToken = postBalanceQuery(null, "{");
+        assertQueryFailure(noToken);
+        assertThat(noToken.path("msg").asText()).isEqualTo("access_token错误");
+        assertQueryFailure(postBalanceQuery(tokenB, valid));
+        for (String value : List.of("[]", "null", "[null]", "[123]", "[\"  \" ]", "\"seller\"")) {
+            assertQueryFailure(postBalanceQuery(tokenA, """
+                    {"user_id":"%s","virtual_seller_id_list":%s}
+                    """.formatted(USER_A, value)));
+        }
+        assertQueryFailure(postBalanceQuery(tokenA, "{"));
+        assertQueryFailure(postBalanceQuery(tokenA, null));
+    }
+
+    /** 验证 OpenAPI 文档描述令牌请求头以及转账、查单和余额查询的报文。 */
     @Test
     void documentsTheHeaderPayloadAndResponse() {
         JsonNode docs = http.getForObject("/v3/api-docs", JsonNode.class);
@@ -343,6 +494,23 @@ class XhsTransferIntegrationTest {
                 .endsWith("/XhsTransferRequest");
         assertThat(post.path("responses").path("200").path("content").path("application/json").path("schema").path("$ref").asText())
                 .endsWith("/XhsTransferResponse");
+
+        JsonNode queryPost = docs.path("paths").path(QUERY_PATH).path("post");
+        assertThat(queryPost.path("parameters").get(0).path("name").asText()).isEqualTo("access-token");
+        assertThat(queryPost.path("requestBody").path("content").path("application/json").path("schema")
+                .path("$ref").asText()).endsWith("/XhsTransferQueryRequest");
+        assertThat(queryPost.path("responses").path("200").path("content").path("application/json").path("schema")
+                .path("$ref").asText()).endsWith("/XhsTransferQueryResponse");
+
+        JsonNode balancePost = docs.path("paths").path(BALANCE_QUERY_PATH).path("post");
+        assertThat(balancePost.path("parameters").get(0).path("name").asText()).isEqualTo("access-token");
+        assertThat(balancePost.path("requestBody").path("content").path("application/json").path("schema")
+                .path("$ref").asText()).endsWith("/XhsWalletBalanceQueryRequest");
+        assertThat(balancePost.path("responses").path("200").path("content").path("application/json").path("schema")
+                .path("$ref").asText()).endsWith("/XhsWalletBalanceQueryResponse");
+        JsonNode sellerIds = docs.path("components").path("schemas").path("XhsWalletBalanceQueryRequest")
+                .path("properties").path("virtual_seller_id_list");
+        assertThat(sellerIds.path("items").path("type").asText()).isEqualTo("string");
     }
 
     /** 让两个请求从同一闸门并发发出，并在限定时间内收集响应。 */
@@ -370,6 +538,33 @@ class XhsTransferIntegrationTest {
         var response = http.postForEntity(PATH, new HttpEntity<>(json, headers(token)), XhsTransferResponse.class);
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         return response.getBody();
+    }
+
+    /** 发送 Semple 查单报文并验证 HTTP 200。 */
+    private JsonNode query(String token, String user, String seller, String request) {
+        String json = """
+                {"user_id":"%s","virtual_seller_id":"%s","request_no":"%s"}
+                """.formatted(user, seller, request);
+        var response = http.postForEntity(QUERY_PATH, new HttpEntity<>(json, headers(token)), JsonNode.class);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        return response.getBody();
+    }
+
+    /** 发送 Semple 余额查询报文并验证 HTTP 200。 */
+    private JsonNode postBalanceQuery(String token, String body) {
+        var response = http.postForEntity(BALANCE_QUERY_PATH, new HttpEntity<>(body, headers(token)), JsonNode.class);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        return response.getBody();
+    }
+
+    /** 校验查询失败报文没有数据，但带业务错误码和请求编号。 */
+    private void assertQueryFailure(JsonNode result) {
+        assertThat(result.path("success").asBoolean(true)).isFalse();
+        assertThat(result.size()).isEqualTo(4);
+        assertThat(result.path("code").asInt()).isEqualTo(40001);
+        assertThat(result.path("msg").asText()).isNotBlank();
+        assertThat(result.path("request_id").asText()).isNotBlank();
+        assertThat(result.has("data")).isFalse();
     }
 
     /** 构造 JSON 请求头，并在令牌非空时附带访问令牌。 */

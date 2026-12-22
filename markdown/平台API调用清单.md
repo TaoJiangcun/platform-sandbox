@@ -26,14 +26,142 @@
 
 ## 小红书聚光
 
-实现入口：[XhsSpotLightTransferServiceImpl.java](../semple-manager-common/src/main/java/com/semple/manager/common/service/impl/XhsSpotLightTransferServiceImpl.java)、[BaseConfig.java](../semple-manager-common/src/main/java/com/semple/manager/common/config/BaseConfig.java)
+Semple 后端实现（同级 `semple-manager-project` 仓库）：[XhsServiceImpl.java](../../semple-manager-project/semple-manager-out/src/main/java/com/semple/manager/out/service/impl/XhsServiceImpl.java)、[XhsSpotLightTransferServiceImpl.java](../../semple-manager-project/semple-manager-common/src/main/java/com/semple/manager/common/service/impl/XhsSpotLightTransferServiceImpl.java)、[BaseConfig.java](../../semple-manager-project/semple-manager-common/src/main/java/com/semple/manager/common/config/BaseConfig.java)。
 
 | 接口/用途 | 方法 | 配置键 | 沙箱优先级 |
 |---|---|---|---|
-| 获取/刷新 OAuth Token | 授权服务调用点（检查 `xhsGetTokenUrl`、`xhsRefreshTokenUrl`） | `xhs.getTokenUrl`、`xhs.refreshTokenUrl` | P1 |
+| 获取/刷新 OAuth Token | `authCallBack`、`refreshToken` | `xhs.getTokenUrl`、`xhs.refreshTokenUrl` | P1 |
 | 发起转账/退款 | `transfer` | `xhs.transferUrl` | P0 |
 | 查询账户/钱包余额 | `queryXhsTransferBalance` | `xhs.xhsBalanceQueryUrl` | P1 |
 | 查询转账单详情及处理状态 | `queryTransferDetail`、`queryTransferDetailByWallet` | `xhs.qransferQueryUrl`（代码字段为 `xhsTransferQueryUrl`） | P0 |
+
+以下是 Semple 实际向聚光发送和从聚光响应中读取的 JSON 格式，示例值均为虚构值。四类调用均使用 POST；转账、余额查询、转账详情查询都带 `Content-Type: application/json` 和 `access-token: <access_token>` 请求头。
+
+### 1. 首次获取 / 刷新 OAuth Token
+
+首次获取（`xhs.getTokenUrl`）的请求体：
+
+```json
+{"app_id":"123","secret":"demo-secret","auth_code":"demo-code"}
+```
+
+刷新（`xhs.refreshTokenUrl`）的请求体：
+
+```json
+{"app_id":"123","secret":"demo-secret","refresh_token":"demo-refresh"}
+```
+
+首次获取成功时，Semple 读取以下响应字段：
+
+```json
+{
+  "success": true,
+  "data": {
+    "app_id": "123",
+    "access_token": "demo-access",
+    "access_token_expires_in": 7200,
+    "refresh_token": "demo-refresh-next",
+    "refresh_token_expires_in": 2592000,
+    "user_id": "user-001",
+    "virtual_seller_id": "agent-001"
+  }
+}
+```
+
+首次获取使用 `user_id` 和 `virtual_seller_id` 更新授权关系；刷新使用相同的 `success` / `data` 结构，但不读取这两个字段。两个有效期字段以秒为单位，Semple 写入缓存时分别减 60 秒。失败响应示例：
+
+```json
+{"success":false,"msg":"授权失败"}
+```
+
+### 2. 发起转账 / 退款
+
+`transfer` 向 `xhs.transferUrl` 发送请求。充值示例：
+
+```json
+{
+  "user_id": "user-001",
+  "from_wallet": {"virtual_seller_id": "agent-001", "wallet_type": 0},
+  "to_wallet": {"virtual_seller_id": "ad-001", "wallet_type": 0},
+  "business_no": "biz-001",
+  "request_no": "biz-001",
+  "amount": "100.00",
+  "partTransfer": false
+}
+```
+
+退款用同一接口，转出方改为广告子账户，转入方改为代理钱包，`user_id` 仍为主账户 ID，不另传退款标记。Semple 将 `business_no` 与 `request_no` 填成同一个值，`amount` 是以元为单位的十进制字符串（接口注释约定两位小数），`partTransfer` 固定为 `false`。两侧使用相同的整数 `wallet_type`：`0` 现金、`1` 授信、`4` 赔付返货。
+
+Semple 可识别的成功响应：
+
+```json
+{
+  "success": true,
+  "data": {
+    "transfer_no": "transfer-001",
+    "apply_amount": "100.00",
+    "actual_amount": "100.00"
+  }
+}
+```
+
+充值和退款调用方都检查这三个 `data` 字段是否非空。充值与单资金类型退款还比较申请金额和实划金额，再查单确认最终状态。发起接口的 `success: true` 不代表 Semple 已确认转账成功；外层 `success: false` 时，转账方法会把 `msg` 转为内部的 `failMsg`。
+
+### 3. 查询账户 / 钱包余额
+
+`queryXhsTransferBalance` 向 `xhs.xhsBalanceQueryUrl` 发送主账户 ID 和待查钱包 ID 数组：
+
+```json
+{"user_id":"user-001","virtual_seller_id_list":["ad-001","ad-002"]}
+```
+
+Semple 可识别的成功响应（下例展示一个钱包条目）：
+
+```json
+{
+  "success": true,
+  "data": {
+    "wallet_balance_list": [
+      {
+        "virtual_seller_id": "ad-001",
+        "balance_list": [
+          {"wallet_type": 0, "available_balance": "100.00"},
+          {"wallet_type": 1, "available_balance": "200.00"},
+          {"wallet_type": 4, "available_balance": "30.00"}
+        ]
+      }
+    ]
+  }
+}
+```
+
+Semple 将 `virtual_seller_id` 转为内部字段 `vsellerId`，将三类 `available_balance` 解析为 `BigDecimal`，分别写入 `cashAmount`、`creditGrantingAmount`、`compensationReturnAmount`。`wallet_balance_list` 为空时返回空列表。
+
+### 4. 查询转账单详情及最终状态
+
+`queryTransferDetail` 和 `queryTransferDetailByWallet` 共用 `xhs.qransferQueryUrl`（配置键保留源码拼写），请求与响应相同。退款查单请求示例：
+
+```json
+{"user_id":"user-001","virtual_seller_id":"ad-001","request_no":"biz-001"}
+```
+
+查单使用发起转账时的 `request_no`，不是聚光返回的 `transfer_no`。Semple 可识别的成功查询响应：
+
+```json
+{"success":true,"data":{"status":"SUCCESS"}}
+```
+
+`data.status` 识别 `SUCCESS`（转账成功）、`FAIL`（转账失败）、`PROCESSING`（处理中，继续轮询）。按钱包查单的区别在 Semple 内部：先更新单笔资金明细，再根据汇总结果更新整单。
+
+三个资金接口的业务失败响应示例：
+
+```json
+{"success":false,"code":40001,"msg":"失败原因","request_id":"req-001"}
+```
+
+Semple 先判断外层 `success`。对查单来说，外层 `success: false` 表示本次查询失败，不等于查询成功后返回 `data.status: "FAIL"`。
+
+**沙箱覆盖：** 当前 platform-sandbox 模拟首次获取 / 刷新 Token、发起转账 / 退款、[查询账户与钱包余额](../README.md#查询账户与钱包余额)及[转账查单](../README.md#查询转账状态)。沙箱查单只确认已入账的 `SUCCESS`，未查到匹配流水时返回查询失败，不模拟 `FAIL` 或 `PROCESSING`。以上格式按源码核对，未调用真实聚光平台。
 
 ## 巨量引擎：广告、千川及钱包
 

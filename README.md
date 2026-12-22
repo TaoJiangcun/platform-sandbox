@@ -1,6 +1,6 @@
 # Platform Sandbox
 
-本项目模拟小红书 token 和钱包转账接口，仅用于本机联调，不校验真实授权凭据，也不会请求小红书。请只使用虚构的 `secret`、`auth_code` 和 `refresh_token`。
+本项目模拟小红书 token、钱包转账、查单和余额查询接口，仅用于本机联调，不校验真实授权凭据，也不会请求小红书。请只使用虚构的 `secret`、`auth_code` 和 `refresh_token`。
 
 `POST /xhs/oauth/token` 同时处理首次获取和刷新。Semple 与沙箱运行在同一主机时，两个 URL 配置键可指向同一地址：Docker 部署使用 `http://127.0.0.1:18080/xhs/oauth/token`，直接运行 Java 使用 `http://127.0.0.1:8080/xhs/oauth/token`。JSON 请求包含 `app_id`（字符串或整数）、`secret`，以及二选一的 `auth_code` 或 `refresh_token`。首次请求示例：
 
@@ -40,7 +40,53 @@ $env:SPRING_APPLICATION_JSON = '{"sandbox":{"xhs":{"transfer":{"app-users":{"123
 
 未配置的子账户不能退款，已配置的子账户也只能退至该主账户自己的钱包。无需迁移表结构。
 
-沙箱只支持全额、同资金类型转账；资金类型为 `0`（现金）、`1`（授信）或 `4`（赔付返货）。双方都要开通相应资金类型，只有转出方需要有足够余额。同一调用方和请求单号、且参数一致时返回原转账单号，不再次扣款。结果沿用 Semple 读取的 HTTP 200 业务响应：成功时 `data` 含 `transfer_no`、`apply_amount`、`actual_amount`；失败时 `success=false` 并返回 `code`、`msg`。沙箱只模拟发起转账，不提供 Semple 后续使用的转账详情和余额查询接口。
+沙箱只支持全额、同资金类型转账；资金类型为 `0`（现金）、`1`（授信）或 `4`（赔付返货）。双方都要开通相应资金类型，只有转出方需要有足够余额。同一调用方和请求单号、且参数一致时返回原转账单号，不再次扣款。结果沿用 Semple 读取的 HTTP 200 业务响应：成功时 `data` 含 `transfer_no`、`apply_amount`、`actual_amount`；失败时 `success=false` 并返回 `code`、`msg`。
+
+### 查询转账状态
+
+将 Semple 的 `xhs.qransferQueryUrl` 指向沙箱的 `POST /xhs/transfer/query`，例如 `http://127.0.0.1:18080/xhs/transfer/query`。该路由仅在 `mysql` profile 下启用，复用转账所用的 `access-token` 请求头和应用到主账户的授权映射。请求示例：
+
+```json
+{"user_id":"sandbox-user","virtual_seller_id":"sandbox-customer","request_no":"sandbox-request-001"}
+```
+
+`request_no` 是发起转账时传入的请求单号，不是沙箱返回的 `transfer_no`。卖家 ID 必须对应转入或转出钱包。查到该主账户的同单号双边流水时，返回 HTTP 200：
+
+```json
+{"success":true,"data":{"status":"SUCCESS"}}
+```
+
+未查到匹配流水时仍返回 HTTP 200，例如 `{"success":false,"code":40001,"msg":"查询失败","request_id":"req-001"}`。沙箱不记录未入账订单，因而不返回 `FAIL` 或 `PROCESSING`。查单只读，不更新余额或流水，无需迁移表结构。
+
+### 查询账户与钱包余额
+
+将 Semple 的 `xhs.xhsBalanceQueryUrl` 指向沙箱的 `POST /xhs/wallet/balance/query`，例如 `http://127.0.0.1:18080/xhs/wallet/balance/query`。此路由仅在 `mysql` profile 启用时提供。请求传 `access-token` 和 `Content-Type: application/json`：
+
+```json
+{"user_id":"sandbox-user","virtual_seller_id_list":["sandbox-customer"]}
+```
+
+`user_id` 是与应用授权映射一致的调用方主账户 ID；`virtual_seller_id_list` 是非空的待查钱包 ID 列表。只返回启用的自有钱包及 `sandbox.xhs.transfer.refund-sellers` 中已授权给调用方的启用钱包，忽略未匹配、无权限或停用的钱包；结果按请求顺序去重，没有可查询的钱包时返回空列表。
+
+```json
+{
+  "success": true,
+  "data": {
+    "wallet_balance_list": [
+      {
+        "virtual_seller_id": "sandbox-customer",
+        "balance_list": [
+          {"wallet_type": 0, "available_balance": "100.00"},
+          {"wallet_type": 1, "available_balance": "200.00"},
+          {"wallet_type": 4, "available_balance": "30.00"}
+        ]
+      }
+    ]
+  }
+}
+```
+
+余额取自 `xhs_wallet_balance.balance`，以十进制字符串返回，不丢弃小数精度；未开通的资金类型返回 `"0.00"`。查询不修改余额或流水，无需迁移表结构。鉴权、请求校验或读取失败时返回 HTTP 200，响应为 `success=false`、`code=40001`、`msg` 和 `request_id`。
 
 **不要对外开放沙箱。** 模拟 OAuth 不校验真实凭据，应用映射只用于模拟授权，并不能把 token 签发接口变成真实身份验证。
 
@@ -99,7 +145,7 @@ Remove-Item Env:SANDBOX_TEST_REDIS_PORT,Env:SPRING_DATA_REDIS_PORT
 
 未设置 `SANDBOX_TEST_REDIS_PORT` 时，构建跳过真实 Redis 集成测试，不会连到本机其他 Redis 实例。
 
-若还要运行充值与退款集成测试，在停止临时 Redis 前启动一个全新、用后即删的 MySQL 容器。测试会执行建表脚本和写入测试数据，不要把环境变量指向已有数据库：
+若还要运行钱包接口集成测试，在停止临时 Redis 前启动一个全新、用后即删的 MySQL 容器。测试会执行建表脚本和写入测试数据，不要把环境变量指向已有数据库：
 
 ```powershell
 $sandboxMySql = docker run --rm -d -p 127.0.0.1::3306 `

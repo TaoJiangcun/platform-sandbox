@@ -10,6 +10,7 @@ import com.example.project.model.dto.XhsTokenRequest;
 import com.example.project.model.dto.XhsTokenResponse;
 import com.example.project.service.XhsTokenService.IssueResult;
 import com.example.project.service.XhsTokenService.IssueStatus;
+import com.example.project.service.impl.XhsTokenServiceImpl;
 import com.fasterxml.jackson.databind.node.TextNode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -31,7 +32,7 @@ class XhsTokenServiceTest {
     /** 验证同时提供授权码和刷新令牌时直接拒绝请求，不访问 Redis。 */
     @Test
     void rejectsConflictingCredentialsBeforeAccessingRedis() {
-        XhsTokenService service = new XhsTokenService(redis);
+        XhsTokenService service = new XhsTokenServiceImpl(redis);
         XhsTokenRequest request = new XhsTokenRequest(TextNode.valueOf("123"), "test-secret", "code", "refresh");
 
         IssueResult result = service.issueToken(request);
@@ -48,7 +49,7 @@ class XhsTokenServiceTest {
         when(redis.execute(org.mockito.ArgumentMatchers.<RedisScript<Long>>notNull(),
                 anyList(), anyString(), anyString(), anyString(), anyString()))
                 .thenThrow(new RedisConnectionFailureException("internal connection detail"));
-        XhsTokenService service = new XhsTokenService(redis);
+        XhsTokenService service = new XhsTokenServiceImpl(redis);
         XhsTokenRequest request = new XhsTokenRequest(TextNode.valueOf(" 123 "), "test-secret", "test-code", null);
 
         IssueResult result = service.issueToken(request);
@@ -60,7 +61,7 @@ class XhsTokenServiceTest {
     /** 验证空值、纯空白或超长令牌在访问 Redis 前就被拒绝。 */
     @Test
     void rejectsInvalidAccessTokensBeforeAccessingRedis() {
-        XhsTokenService service = new XhsTokenService(redis);
+        XhsTokenService service = new XhsTokenServiceImpl(redis);
 
         assertThat(service.authenticate(null)).isEmpty();
         assertThat(service.authenticate("   ")).isEmpty();
@@ -75,6 +76,7 @@ class XhsTokenServiceTest {
         when(values.get("sandbox:xhs:token-app:old")).thenReturn("123");
         when(values.get("sandbox:xhs:access-token:123")).thenReturn("new");
 
-        assertThat(new XhsTokenService(redis).authenticate("old")).isEmpty();
+        XhsTokenService service = new XhsTokenServiceImpl(redis);
+        assertThat(service.authenticate("old")).isEmpty();
     }
 }
