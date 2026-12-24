@@ -1,6 +1,31 @@
 # Platform Sandbox
 
-本项目模拟小红书 token、钱包转账、查单和余额查询接口，仅用于本机联调，不校验真实授权凭据，也不会请求小红书。请只使用虚构的 `secret`、`auth_code` 和 `refresh_token`。
+本项目是 Semple 的独立联调沙箱。当前模拟小红书 token、钱包转账、查单和余额查询接口，不校验真实授权凭据，也不会请求小红书。请只使用虚构的 `secret`、`auth_code` 和 `refresh_token`。
+
+## Semple 沙箱数据库导入
+
+仅在用于联调的空数据库中，按顺序导入以下三个文件：
+
+1. [表结构和数据库对象](sql/semple_manager_schema.sql)
+2. [数据第一份](sql/semple_manager_data_01.sql)
+3. [数据第二份](sql/semple_manager_data_02.sql)
+
+三份脚本必须导入同一个数据库。两份数据脚本各自设置字符集和外键检查，可以分别运行，但不能互换顺序，也不要重复导入。
+
+## 模块划分
+
+四个模块共用一个 Maven 工程和 Spring Boot 启动入口；以下包均位于 `com.example.project` 下。
+
+| 模块 | 包 | 当前职责 |
+| --- | --- | --- |
+| 小红书 | [`xhs`](src/main/java/com/example/project/xhs/package-info.java) | Token、钱包转账及入库、查单和余额查询 |
+| 巨量引擎 | [`oceanengine`](src/main/java/com/example/project/oceanengine/package-info.java) | 骨架，预留巨量平台适配 |
+| 腾讯广告 | [`tencent`](src/main/java/com/example/project/tencent/package-info.java) | 骨架，预留腾讯平台适配 |
+| 资金引擎 | [`fundingengine`](src/main/java/com/example/project/fundingengine/package-info.java) | 骨架，预留跨平台资金计算和结果落库 |
+
+小红书当前的钱包事务仍由小红书模块负责，现有接口和配置不变。三个新模块暂不提供接口，也不写库。
+
+## 小红书 Token 联调
 
 `POST /xhs/oauth/token` 同时处理首次获取和刷新。Semple 与沙箱运行在同一主机时，两个 URL 配置键可指向同一地址：Docker 部署使用 `http://127.0.0.1:18080/xhs/oauth/token`，直接运行 Java 使用 `http://127.0.0.1:8080/xhs/oauth/token`。JSON 请求包含 `app_id`（字符串或整数）、`secret`，以及二选一的 `auth_code` 或 `refresh_token`。首次请求示例：
 
